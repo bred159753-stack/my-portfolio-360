@@ -183,6 +183,16 @@
             -webkit-user-drag: none;
             user-select: none;
         }
+        /* 隱藏 UI 時，所有 UI 元素都不吃指標事件（含自行設定 pointer-events:auto 的按鈕與縮圖列），讓背景可自由拖曳 */
+        .ui-hidden #ui-hud-overlay *,
+        .ui-hidden #spatial-panels-container,
+        .ui-hidden #spatial-panels-container * {
+            pointer-events: none !important;
+        }
+        /* 只保留切換按鈕可點，才能把 UI 叫回來 */
+        .ui-hidden #ui-hud-overlay #toggle-ui-btn {
+            pointer-events: auto !important;
+        }
     </style>
 </head>
 <body class="h-full font-sans antialiased overflow-hidden">
@@ -1015,7 +1025,8 @@
         function onPointerDown(event) {
             // 縮圖區域內一律只做縮圖滑動，不觸發整個 360° 畫面的拖曳
             if (event.target && event.target.closest && event.target.closest('.thumb-strip')) return;
-            if (isPointInsideOpenThumbStrip(event.clientX, event.clientY)) return;
+            // UI 隱藏時縮圖列看不見，不應再擋住背景拖曳
+            if (isUiVisible && isPointInsideOpenThumbStrip(event.clientX, event.clientY)) return;
 
             if (event.isPrimary === false) return;
 
@@ -1265,6 +1276,10 @@
             if (toggleBtn && hudFooter && spatialPanelsContainer) {
                 toggleBtn.addEventListener('click', () => {
                     isUiVisible = !isUiVisible;
+                    document.documentElement.classList.toggle('ui-hidden', !isUiVisible);
+                    // inert 另外擋掉鍵盤 Tab / Enter 觸發看不見的按鈕
+                    hudFooter.inert = !isUiVisible;
+                    spatialPanelsContainer.inert = !isUiVisible;
                     if (isUiVisible) {
                         hudFooter.classList.remove('opacity-0', 'pointer-events-none');
                         spatialPanelsContainer.classList.remove('opacity-0');
