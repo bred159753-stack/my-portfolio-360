@@ -135,6 +135,27 @@
         </div>
     </div>
 
+    <!-- 從電腦選圖片 Modal -->
+    <input type="file" id="image-file-input" accept="image/png,image/jpeg,image/webp,image/gif" onchange="handleImagePicked(event)" class="hidden">
+    <div id="image-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 opacity-0 pointer-events-none hidden transition-all duration-200">
+        <div class="glass-panel w-full max-w-md rounded-3xl p-6 border border-white/20 shadow-2xl relative space-y-4">
+            <div class="flex justify-between items-center border-b border-white/10 pb-3">
+                <h3 class="text-sm font-bold text-white">儲存圖片到專案資料夾</h3>
+                <button onclick="closeImageModal()" class="text-xs text-gray-400 hover:text-white">✕</button>
+            </div>
+            <img id="image-modal-preview" alt="" class="mx-auto max-h-56 max-w-full object-contain rounded-xl border border-white/15 bg-black/30">
+            <div class="text-xs space-y-1.5">
+                <div class="text-gray-400">將存成：</div>
+                <div id="image-modal-path" class="font-mono text-peach-300 break-all"></div>
+                <div id="image-modal-hint" class="text-[11px] text-gray-400 leading-relaxed">第一次儲存時，瀏覽器會請你選擇專案資料夾，請選 <b class="text-gray-200">my-portfolio-360</b> 並允許編輯。</div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
+                <button onclick="closeImageModal()" class="px-4 py-2 bg-charcoal-900 hover:bg-white/10 text-xs rounded-xl text-gray-300">取消</button>
+                <button id="image-modal-save" onclick="savePickedImage()" class="px-4 py-2 bg-peach-500 hover:bg-peach-400 disabled:opacity-50 text-charcoal-950 font-bold text-xs rounded-xl shadow-lg shadow-peach-500/20">儲存圖片</button>
+            </div>
+        </div>
+    </div>
+
     <!-- 小類別彈窗 Modal -->
     <div id="subcategory-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 opacity-0 pointer-events-none hidden transition-all duration-200">
         <div class="glass-panel w-full max-w-md rounded-3xl p-6 border border-white/20 shadow-2xl relative space-y-4">
@@ -276,6 +297,7 @@
         let draggedTabKey = null;
         let draggedSubTabIdx = null;
         let pendingConfirmCallback = null;
+        let lastDiskText = null;          // 最後一次從硬碟讀到的 portfolio_data.json 原文
 
         function escapeHTML(str) {
             return String(str == null ? '' : str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -310,8 +332,10 @@
                 try {
                     const res = await fetch(path, { cache: 'no-store' });
                     if (res.ok) {
-                        loadedData = await res.json();
+                        const text = await res.text();
+                        loadedData = JSON.parse(text);
                         if (loadedData && typeof loadedData === 'object' && Object.keys(loadedData).length > 0) {
+                            lastDiskText = text;
                             break;
                         }
                     }
@@ -351,6 +375,7 @@
                     const jsonData = JSON.parse(evt.target.result);
                     if (jsonData && typeof jsonData === 'object' && Object.keys(jsonData).length > 0) {
                         DATABASE = jsonData;
+                        lastDiskText = null;      // 手動匯入的內容不自動寫回硬碟
                         normalizeDatabase();
                         saveToLocalStorage();
                         showToast("✅ 已成功匯入 JSON 資料！");
@@ -820,8 +845,14 @@
                                     <label class="field-label text-peach-400">圖片路徑 (image，選填)</label>
                                     <input type="text" class="field-input font-mono text-peach-300" placeholder="${escapeHTML(DATABASE[activeCatKey].folder || ANGLE_FOLDER)}${escapeHTML(DATABASE[activeCatKey].subcategories[activeSubIdx].folder || '')}photo.webp" value="${escapeHTML(item.image)}" onchange="updateItemField(${idx}, 'image', this.value, true)">
                                 </div>
-                                ${img ? `<img src="${escapeHTML(img)}" alt="" class="w-12 h-12 object-contain rounded-lg border border-white/10 bg-black/40 flex-shrink-0" onerror="this.style.opacity=0.2">` : ''}
+                                <button onclick="pickImageForItem(${idx})" class="flex-shrink-0 bg-peach-500/20 hover:bg-peach-500/30 text-peach-300 border border-peach-500/40 text-[11px] px-2.5 py-1.5 rounded-lg font-bold transition whitespace-nowrap">🖼️ ${item.image ? '更換圖片' : '從電腦選圖片'}</button>
+                                ${item.image ? `<button onclick="updateItemField(${idx}, 'image', '', true)" title="只清除路徑，不會刪除資料夾裡的圖檔" class="flex-shrink-0 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-[11px] px-2.5 py-1.5 rounded-lg font-bold transition whitespace-nowrap">移除</button>` : ''}
+                                ${img ? `<img src="${escapeHTML(img)}" alt="" class="w-12 h-12 ${item.avatar ? 'object-cover rounded-full' : 'object-contain rounded-lg'} border border-white/10 bg-black/40 flex-shrink-0" onerror="this.style.opacity=0.2">` : ''}
                             </div>
+                            <label class="col-span-2 flex items-center gap-2 text-[11px] text-gray-300 cursor-pointer w-fit">
+                                <input type="checkbox" class="accent-peach-500" ${item.avatar ? 'checked' : ''} onchange="updateItemField(${idx}, 'avatar', this.checked, true)">
+                                以圓形大頭貼顯示
+                            </label>
                         </div>
                     </div>
                 `;
@@ -923,6 +954,188 @@
             renderItemGrid();
         }
 
+        /* ---------- 從電腦選圖片，存到「主題資料夾 / 小類別資料夾」 (需 Chrome 或 Edge) ---------- */
+        const IMAGE_MAX_SIZE = 1200;      // 長邊上限，避免把手機原圖直接放上網站
+        const PENDING_KEY = STORAGE_KEY + '_pending';
+        let pickedImage = null;           // { item, blob, ext, base, dir, url }
+        let pickedImageIdx = null;
+
+        function pickImageForItem(idx) {
+            pickedImageIdx = idx;
+            const input = document.getElementById('image-file-input');
+            input.value = '';
+            input.click();
+        }
+
+        // 縮到適合網頁的大小並轉成 webp (同時去除照片內的拍攝地點等資訊)；GIF 保留原檔以免失去動畫
+        async function prepareImage(file) {
+            if (file.type === 'image/gif') return { blob: file, ext: 'gif' };
+            const bmp = await createImageBitmap(file);
+            const ratio = Math.min(1, IMAGE_MAX_SIZE / Math.max(bmp.width, bmp.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(bmp.width * ratio));
+            canvas.height = Math.max(1, Math.round(bmp.height * ratio));
+            const ctx = canvas.getContext('2d');
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+            bmp.close();
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.9));
+            if (!blob) throw new Error('圖片轉換失敗');
+            return { blob, ext: blob.type === 'image/webp' ? 'webp' : 'png' };
+        }
+
+        async function handleImagePicked(e) {
+            const file = e.target.files[0];
+            const items = currentItems();
+            const item = items && items[pickedImageIdx];
+            if (!file || !item) return;
+
+            const cat = DATABASE[activeCatKey];
+            const dir = (cat.folder || ANGLE_FOLDER).replace(/\/*$/, '/') + (cat.subcategories[activeSubIdx].folder || '');
+            if (!dir.startsWith(ANGLE_FOLDER) || dir.split('/').includes('..')) {
+                showToast(`⚠️ 主題資料夾必須在 ${ANGLE_FOLDER} 裡面`);
+                return;
+            }
+
+            try {
+                const { blob, ext } = await prepareImage(file);
+                // 檔名只留文字、數字、- 和 _，避免空白或 # 讓網址失效
+                const base = file.name.replace(/\.[^.]*$/, '').replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '') || 'photo';
+                pickedImage = { item, blob, ext, base, dir, url: URL.createObjectURL(blob) };
+            } catch (err) {
+                showToast('⚠️ 無法讀取這張圖片，請改用 JPG、PNG 或 WebP');
+                return;
+            }
+
+            document.getElementById('image-modal-preview').src = pickedImage.url;
+            document.getElementById('image-modal-path').innerText = `${dir}${pickedImage.base}.${pickedImage.ext}`;
+            document.getElementById('image-modal').classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+        }
+
+        function closeImageModal() {
+            document.getElementById('image-modal').classList.add('hidden', 'opacity-0', 'pointer-events-none');
+            if (pickedImage) URL.revokeObjectURL(pickedImage.url);
+            pickedImage = null;
+        }
+
+        // 記住選過的資料夾 (IndexedDB 可以保存資料夾權限物件)
+        function handleStore(mode, run) {
+            return new Promise((resolve, reject) => {
+                const open = indexedDB.open(STORAGE_KEY, 1);
+                open.onupgradeneeded = () => open.result.createObjectStore('handles');
+                open.onerror = () => reject(open.error);
+                open.onsuccess = () => {
+                    const tx = open.result.transaction('handles', mode);
+                    const req = run(tx.objectStore('handles'));
+                    tx.oncomplete = () => { open.result.close(); resolve(req.result); };
+                    tx.onerror = () => { open.result.close(); reject(tx.error); };
+                };
+            });
+        }
+
+        // 選專案根目錄、assets 或 angle_0_-30 都可以；以 portfolio_data.json 是否存在確認選對資料夾
+        async function findAngleDir(picked) {
+            for (const parts of [['assets', 'angle_0_-30'], ['angle_0_-30'], []]) {
+                try {
+                    let dir = picked;
+                    for (const p of parts) dir = await dir.getDirectoryHandle(p);
+                    if (dir.name !== 'angle_0_-30') continue;
+                    await dir.getFileHandle('portfolio_data.json');
+                    return dir;
+                } catch (e) {}
+            }
+            return null;
+        }
+
+        async function getAngleDir() {
+            const saved = await handleStore('readonly', s => s.get('angleDir')).catch(() => null);
+            if (saved && await saved.requestPermission({ mode: 'readwrite' }).catch(() => '') === 'granted') {
+                const dir = await findAngleDir(saved);
+                if (dir) return dir;
+            }
+            const dir = await findAngleDir(await window.showDirectoryPicker({ id: 'portfolio', mode: 'readwrite' }));
+            if (!dir) throw new Error('選到的資料夾不對，請選 my-portfolio-360');
+            await handleStore('readwrite', s => s.put(dir, 'angleDir')).catch(() => {});
+            return dir;
+        }
+
+        async function writeFile(dir, name, data) {
+            const handle = await dir.getFileHandle(name, { create: true });
+            const writable = await handle.createWritable();
+            await writable.write(data);
+            await writable.close();
+        }
+
+        async function savePickedImage() {
+            if (!pickedImage) return;
+            if (!window.showDirectoryPicker) {
+                showToast('⚠️ 這個瀏覽器不支援直接存檔，請改用 Chrome 或 Edge');
+                return;
+            }
+            const { item, blob, ext, base, dir } = pickedImage;
+            const saveBtn = document.getElementById('image-modal-save');
+            saveBtn.disabled = true;
+            const oldImage = item.image;
+            try {
+                const angleDir = await getAngleDir();
+                let target = angleDir;
+                for (const part of dir.slice(ANGLE_FOLDER.length).split('/').filter(Boolean)) {
+                    target = await target.getDirectoryHandle(part, { create: true });
+                }
+
+                // 同名檔案已存在時改用 _2、_3，不覆蓋舊圖
+                const existing = new Set();
+                for await (const name of target.keys()) existing.add(name.toLowerCase());
+                let name = `${base}.${ext}`;
+                for (let n = 2; existing.has(name.toLowerCase()); n++) name = `${base}_${n}.${ext}`;
+
+                item.image = dir + name;
+                // Live Server 偵測到新檔案會立刻重新整理頁面，先留一份內容讓重新整理後能還原
+                const jsonStr = JSON.stringify(generateCleanJson(), null, 4);
+                sessionStorage.setItem(PENDING_KEY, JSON.stringify({ time: Date.now(), json: jsonStr }));
+                await writeFile(target, name, blob);
+
+                // 硬碟上的 JSON 和載入時一致才直接更新，避免蓋掉在別處做的修改
+                const diskFile = await (await angleDir.getFileHandle('portfolio_data.json')).getFile();
+                const canWriteJson = lastDiskText !== null && await diskFile.text() === lastDiskText;
+                if (canWriteJson) {
+                    await writeFile(angleDir, 'portfolio_data.json', jsonStr);
+                    lastDiskText = jsonStr;
+                }
+                sessionStorage.removeItem(PENDING_KEY);
+
+                saveToLocalStorage();
+                closeImageModal();
+                renderItemGrid();
+                showToast(canWriteJson
+                    ? '✅ 圖片已存檔，portfolio_data.json 也已更新！'
+                    : '✅ 圖片已存檔！請再下載 portfolio_data.json 覆蓋原檔');
+            } catch (err) {
+                sessionStorage.removeItem(PENDING_KEY);
+                item.image = oldImage;
+                if (err && err.name === 'AbortError') return;   // 使用者取消選資料夾
+                console.error(err);
+                showToast('⚠️ 儲存失敗：' + (err && err.message ? err.message : err));
+            } finally {
+                saveBtn.disabled = false;
+            }
+        }
+
+        // 存圖途中頁面被重新整理時，還原當時的內容
+        function restorePendingSave() {
+            const raw = sessionStorage.getItem(PENDING_KEY);
+            sessionStorage.removeItem(PENDING_KEY);
+            if (!raw) return;
+            try {
+                const pending = JSON.parse(raw);
+                if (Date.now() - pending.time > 30000 || pending.json === lastDiskText) return;
+                DATABASE = JSON.parse(pending.json);
+                normalizeDatabase();
+                saveToLocalStorage();
+                showToast('已還原剛才的編輯，請確認圖片後下載 portfolio_data.json');
+            } catch (e) {}
+        }
+
         // 輸出前清掉空白欄位，讓 JSON 保持精簡
         function generateCleanJson() {
             const cleanDB = JSON.parse(JSON.stringify(DATABASE));
@@ -938,6 +1151,7 @@
                             item.fields = item.fields.filter(f => String(f.label || '').trim() || String(f.value || '').trim());
                             if (item.fields.length === 0) delete item.fields;
                         }
+                        if (!item.avatar) delete item.avatar;
                         if (item.link && !item.link.label && !item.link.url) delete item.link;
                     });
                 });
@@ -992,7 +1206,7 @@
         }
 
         window.onload = function() {
-            fetchLocalPortfolioJson().finally(() => renderTabs());
+            fetchLocalPortfolioJson().finally(() => { restorePendingSave(); renderTabs(); });
         };
     </script>
 </body>
